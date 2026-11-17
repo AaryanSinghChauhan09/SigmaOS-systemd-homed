@@ -3,7 +3,7 @@ name = "SigmaOS-systemd-homed"
 tier = 2
 stability = "scaffold"
 language = "rust"
-description = "systemd-homed component"
+description = "systemd homed"
 upstream = []
 
 [contract]
