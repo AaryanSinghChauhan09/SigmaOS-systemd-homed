@@ -1,18 +1,18 @@
-# SigmaOS-SigmaOS-systemd-homed Component Wiki
+# SigmaOS-systemd-homed Component Wiki
 
 ## Overview
-SigmaOS-SigmaOS-systemd-homed provides systemd homed for the SigmaOS operating system. It demonstrates the subsystem and integration within the SigmaOS ecosystem, following the principles of clear abstraction and deterministic initialization.
+SigmaOS-systemd-homed provides component for the SigmaOS operating system. It demonstrates the subsystem and integration within the SigmaOS ecosystem, following the principles of clear abstraction and deterministic initialization.
 
 ## Principles
-- Single Responsibility
-- SigmaOS-systemd-homed Abstraction
-- Fail-Fast on SigmaOS-systemd-homed Initialization Errors
-- Deterministic SigmaOS-systemd-homed Setup
-- Clear Abstraction Over SigmaOS-systemd-homed APIs
-- Composition over Inheritance for SigmaOS-systemd-homed extensions
+- **Single Responsibility**: Each component has a single well-defined purpose
+- **SigmaOS-systemd-homed Abstraction**: Clear abstraction over the component's APIs and functionality
+- **Fail-Fast on SigmaOS-systemd-homed Initialization Errors**: Fail-fast principle for initialization errors
+- **Deterministic SigmaOS-systemd-homed Setup**: Deterministic initialization and configuration
+- **Clear Abstraction Over SigmaOS-systemd-homed APIs**: Well-defined, clear APIs
+- **Composition over Inheritance for SigmaOS-systemd-homed extensions**: Use composition patterns for extensions
 
 ## Architecture
-SigmaOS-SigmaOS-systemd-homed follows a SigmaOS-systemd-homed pattern:
+SigmaOS-systemd-homed follows a SigmaOS-systemd-homed pattern:
 - **SigmaOS-systemd-homed Core**: Provides SigmaOS-systemd-homed support, SigmaOS-systemd-homed management, and SigmaOS-systemd-homed tracking
 - **Management**: Supports SigmaOS-systemd-homed management, SigmaOS-systemd-homed configuration, and SigmaOS-systemd-homed lifecycle
 - **Tracking**: Supports SigmaOS-systemd-homed status, SigmaOS-systemd-homed tracking, and SigmaOS-systemd-homed lifecycle
@@ -20,10 +20,10 @@ SigmaOS-SigmaOS-systemd-homed follows a SigmaOS-systemd-homed pattern:
 
 ## API
 The component provides the following public APIs:
--  - Manage a SigmaOS-systemd-homed by given configuration
--  - Register a SigmaOS-systemd-homed by given name
--  - Get SigmaOS-systemd-homed status and SigmaOS-systemd-homed availability
--  - Track SigmaOS-systemd-homed management and SigmaOS-systemd-homed tracking
+- Manage a SigmaOS-systemd-homed by given configuration
+- Register a SigmaOS-systemd-homed by given name
+- Get SigmaOS-systemd-homed status and SigmaOS-systemd-homed availability
+- Track SigmaOS-systemd-homed management and SigmaOS-systemd-homed tracking
 - Error types for SigmaOS-systemd-homed failure scenarios or unsupported SigmaOS-systemd-homed types
 
 ## Test Structure (Arrange-Act-ASSERT)
@@ -32,11 +32,8 @@ All tests follow the AAA pattern:
 2. **Act**: Execute the code under test (SigmaOS-systemd-homed init, SigmaOS-systemd-homed management)
 3. **Assert**: Verify the expected SigmaOS-systemd-homed results
 
-Example:
-
-
 ## Development
-- Follows Rust best practices with 
+- Follows best practices with clear abstraction boundaries
 - SigmaOS-systemd-homed initialization is best-effort; gracefully degrades on unsupported configurations
 - Comprehensive error types for all SigmaOS-systemd-homed failure scenarios
 - Unit tests provided for SigmaOS-systemd-homed management and configuration
