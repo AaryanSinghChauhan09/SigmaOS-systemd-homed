@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-systemd-homed: systemd homed component model.
 //!
 //! Real implementation: homeds, events, validation, deterministic storage.
