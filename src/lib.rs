@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn homed_conf_path() -> PathBuf {
     std::env::var("SIGMAOS_HOMED_CONF")
