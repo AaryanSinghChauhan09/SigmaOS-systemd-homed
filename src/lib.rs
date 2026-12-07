@@ -1,178 +1,212 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-systemd-homed: systemd homed component model.
+//! SigmaOS-systemd-homed: systemd-homed configuration + user records.
 //!
-//! Real implementation: homeds, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! - `homed.conf` INI parser ([Homed] section: DefaultStorage,
+//!   DefaultFileSystemType, DefaultImageSize, AutoLogin=, etc.)
+//! - Portable home user records (`<name>.identity` JSON-ish files in
+//!   /var/lib/systemd/home): userName, userRealName, userRecordName,
+//!   uid/gid, state (active/lingering/registered).
+//!
+//! homectl/homed aren't assumed present — pure parsers with
+//! env-overridable paths for fixtures.
+//!
+//! Env: `SIGMAOS_HOMED_CONF`, `SIGMAOS_HOMED_HOME_DIR`.
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Homed {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub detail: String,
+fn homed_conf_path() -> PathBuf {
+    std::env::var("SIGMAOS_HOMED_CONF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/etc/systemd/homed.conf"))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
+fn home_dir() -> PathBuf {
+    std::env::var("SIGMAOS_HOMED_HOME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/var/lib/systemd/home"))
 }
 
-#[derive(Debug)]
-pub enum SystemdHomedError {
-    EmptyHomedName,
-    DuplicateHomed(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
+/// homed.conf settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HomedConfig {
+    /// [Homed] key=value pairs.
+    pub settings: BTreeMap<String, String>,
 }
 
-impl fmt::Display for SystemdHomedError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyHomedName => write!(f, "homed name must not be empty"),
-            Self::DuplicateHomed(id) => write!(f, "duplicate homed {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
-        }
+impl HomedConfig {
+    /// Get a setting.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.settings.get(key).map(String::as_str)
     }
 }
 
-impl std::error::Error for SystemdHomedError {}
-
-pub struct SystemdHomed {
-    pub name: String,
-    homeds: BTreeMap<String, Homed>,
-    events: BTreeMap<String, Event>,
+/// Parse homed.conf (INI, `#`/`;` comments).
+pub fn parse_homed_conf(text: &str) -> HomedConfig {
+    let mut c = HomedConfig::default();
+    let mut in_homed = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            in_homed = line
+                .trim_matches(|ch| ch == '[' || ch == ']')
+                .eq_ignore_ascii_case("homed");
+            continue;
+        }
+        if !in_homed || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if let Some(eq) = line.find('=') {
+            let k = line[..eq].trim().to_string();
+            let v = line[eq + 1..].trim().to_string();
+            c.settings.insert(k, v);
+        }
+    }
+    c
 }
 
-impl SystemdHomed {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            homeds: BTreeMap::new(),
-            events: BTreeMap::new(),
-        }
-    }
+/// Load homed.conf from path (or default location).
+pub fn load_config() -> io::Result<HomedConfig> {
+    let text = std::fs::read_to_string(homed_conf_path())?;
+    Ok(parse_homed_conf(&text))
+}
 
-    pub fn add_homed(&mut self, item: Homed) -> Result<(), SystemdHomedError> {
-        if item.name.trim().is_empty() {
-            return Err(SystemdHomedError::EmptyHomedName);
-        }
-        let id = item.id.clone();
-        if self.homeds.contains_key(&id) {
-            return Err(SystemdHomedError::DuplicateHomed(id.clone()));
-        }
-        self.homeds.insert(id, item);
-        Ok(())
-    }
+/// Portable home user record (from `*.identity` files).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UserRecord {
+    /// userName (login name).
+    pub user_name: String,
+    /// userRealName (GECOS-style display name).
+    pub user_real_name: String,
+    /// userRecordName (record identifier).
+    pub user_record_name: String,
+    /// Numeric uid.
+    pub uid: Option<u32>,
+    /// Numeric gid.
+    pub gid: Option<u32>,
+    /// State: registered/active/lingering/offline.
+    pub state: String,
+    /// Disk size bytes (userDiskSize? actually imageSize).
+    pub disk_size: Option<u64>,
+    /// Extra unknown fields preserved.
+    pub extra: BTreeMap<String, String>,
+}
 
-    pub fn homed_count(&self) -> usize {
-        self.homeds.len()
-    }
-
-    pub fn get_homed(&self, id: &str) -> Option<&Homed> {
-        self.homeds.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), SystemdHomedError> {
-        if event.subject.trim().is_empty() {
-            return Err(SystemdHomedError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn homeds(&self) -> impl Iterator<Item = &Homed> {
-        self.homeds.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.homeds.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, SystemdHomedError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(SystemdHomedError::Io(e)),
-        };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || SystemdHomedError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_homed(Homed {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
+/// Minimal JSON-ish value extractor — homed records are JSON objects.
+/// Extracts `"key": "value"` or `"key": number` pairs without a full
+/// JSON parser (homed writes flat objects).
+pub fn parse_user_record(text: &str) -> UserRecord {
+    let mut r = UserRecord::default();
+    // find "key" : "value" pairs
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            // read key
+            let start = i + 1;
+            let mut j = start;
+            while j < bytes.len() && bytes[j] != b'"' {
+                j += 1;
+            }
+            if j >= bytes.len() {
+                break;
+            }
+            let key = &text[start..j];
+            // skip to colon
+            let mut k = j + 1;
+            while k < bytes.len()
+                && (bytes[k] == b' ' || bytes[k] == b'\t' || bytes[k] == b'\n' || bytes[k] == b'\r')
+            {
+                k += 1;
+            }
+            if k >= bytes.len() || bytes[k] != b':' {
+                i = j + 1;
+                continue;
+            }
+            k += 1;
+            while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            // read value
+            let val = if k < bytes.len() && bytes[k] == b'"' {
+                let vs = k + 1;
+                let mut ve = vs;
+                while ve < bytes.len() && bytes[ve] != b'"' {
+                    if bytes[ve] == b'\\' {
+                        ve += 1;
+                    }
+                    ve += 1;
                 }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
+                let v = text[vs..ve.min(bytes.len())]
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\");
+                k = ve + 1;
+                v
+            } else {
+                let vs = k;
+                let mut ve = k;
+                while ve < bytes.len() && !matches!(bytes[ve], b',' | b'}' | b'\n') {
+                    ve += 1;
                 }
-                _ => return Err(bad()),
+                k = ve;
+                text[vs..ve].trim().trim_matches('"').to_string()
+            };
+            match key {
+                "userName" => r.user_name = val,
+                "userRealName" => r.user_real_name = val,
+                "userRecordName" => r.user_record_name = val,
+                "uid" => r.uid = val.parse().ok(),
+                "gid" => r.gid = val.parse().ok(),
+                "state" => r.state = val,
+                "diskSize" | "userDiskSize" | "imageSize" => r.disk_size = val.parse().ok(),
+                _ => {
+                    r.extra.insert(key.to_string(), val);
+                }
+            }
+            i = k;
+        } else {
+            i += 1;
+        }
+    }
+    r
+}
+
+/// List all `*.identity` records in the home dir.
+pub fn list_records() -> io::Result<Vec<UserRecord>> {
+    let dir = home_dir();
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) == Some("identity") {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                out.push(parse_user_record(&text));
             }
         }
-        Ok(store)
+    }
+    out.sort_by(|a, b| a.user_name.cmp(&b.user_name));
+    Ok(out)
+}
+
+/// Find record by userName.
+pub fn find_record(name: &str) -> io::Result<Option<UserRecord>> {
+    for r in list_records()? {
+        if r.user_name == name {
+            return Ok(Some(r));
+        }
+    }
+    Ok(None)
+}
+
+/// homectl-style status fields: state → human readable.
+pub fn state_label(state: &str) -> &'static str {
+    match state {
+        "registered" => "registered",
+        "active" => "active",
+        "lingering" => "lingering",
+        "offline" => "offline",
+        _ => "unknown",
     }
 }
 
@@ -180,61 +214,63 @@ impl SystemdHomed {
 mod tests {
     use super::*;
 
-    fn sample_homed(id: &str, name: &str) -> Homed {
-        Homed {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn conf_parse() {
+        let text = "# comment\n[Homed]\nDefaultStorage=home\nDefaultFileSystemType=btrfs\nDefaultImageSize=10G\nAutoLogin=no\n[Other]\nX=y\n";
+        let c = parse_homed_conf(text);
+        assert_eq!(c.get("DefaultStorage"), Some("home"));
+        assert_eq!(c.get("AutoLogin"), Some("no"));
+        assert_eq!(c.get("X"), None);
     }
 
     #[test]
-    fn test_create() {
-        let m = SystemdHomed::new("SystemdHomed");
-        assert_eq!(m.name, "SystemdHomed");
-        assert_eq!(m.homed_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn record_parse() {
+        let text = r#"{
+            "userName": "alice",
+            "userRealName": "Alice A",
+            "userRecordName": "alice",
+            "uid": 1001,
+            "gid": 1001,
+            "state": "active",
+            "diskSize": 10737418240
+        }"#;
+        let r = parse_user_record(text);
+        assert_eq!(r.user_name, "alice");
+        assert_eq!(r.user_real_name, "Alice A");
+        assert_eq!(r.uid, Some(1001));
+        assert_eq!(r.state, "active");
+        assert_eq!(r.disk_size, Some(10737418240));
     }
 
     #[test]
-    fn test_add_homed() {
-        let mut m = SystemdHomed::new("SystemdHomed");
-        m.add_homed(sample_homed("a1", "Alpha")).unwrap();
-        assert_eq!(m.homed_count(), 1);
-        assert!(m.get_homed("a1").is_some());
+    fn record_partial() {
+        let text = r#"{"userName":"bob","state":"registered"}"#;
+        let r = parse_user_record(text);
+        assert_eq!(r.user_name, "bob");
+        assert_eq!(r.state, "registered");
+        assert!(r.uid.is_none());
     }
 
     #[test]
-    fn test_empty_name_rejected() {
-        let mut m = SystemdHomed::new("SystemdHomed");
-        assert!(m.add_homed(sample_homed("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = SystemdHomed::new("SystemdHomed");
-        m.add_homed(sample_homed("x", "One")).unwrap();
-        assert!(m.add_homed(sample_homed("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = SystemdHomed::new("SystemdHomed");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn fixture_records() {
+        let dir = std::env::temp_dir().join(format!("homed-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("alice.identity"),
+            r#"{"userName":"alice","uid":1001,"state":"active"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("bob.identity"),
+            r#"{"userName":"bob","uid":1002,"state":"registered"}"#,
+        )
+        .unwrap();
+        std::env::set_var("SIGMAOS_HOMED_HOME_DIR", &dir);
+        let recs = list_records().unwrap();
+        assert_eq!(recs.len(), 2);
+        assert_eq!(recs[0].user_name, "alice");
+        assert_eq!(find_record("bob").unwrap().unwrap().uid, Some(1002));
+        std::env::remove_var("SIGMAOS_HOMED_HOME_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

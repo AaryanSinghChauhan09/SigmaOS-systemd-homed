@@ -1,164 +1,94 @@
-//! SigmaOS-systemd-homed — CLI over the persistent homed store.
+//! SigmaOS-systemd-homed — homectl-style CLI.
 //!
 //! Commands:
-//!   homed add <id> <name> [kind] [detail]
-//!   homed list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   config                 show homed.conf settings
+//!   list                   list portable home records
+//!   show <name>            show one record
+//!   state <name>           record state only
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_SYSTEMD_HOMED_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/systemd-homed.db`.
+//! Env: SIGMAOS_HOMED_CONF, SIGMAOS_HOMED_HOME_DIR.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use systemd_homed::{Event, Homed, SystemdHomed};
+use systemd_homed::{find_record, list_records, load_config, state_label};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("sigmaos-systemd-homed: {msg}");
-    ExitCode::FAILURE
+    ExitCode::from(1)
 }
 
-fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-systemd-homed [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 homed add <id> <name> [kind] [detail]\n\
-         \x20 homed list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_SYSTEMD_HOMED_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/systemd-homed.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/systemd-homed.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("systemd-homed.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+fn usage() -> ExitCode {
+    eprintln!("usage: sigmaos-systemd-homed <config|list|show|state> ...");
+    ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
-    }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
+    let Some(cmd) = args.first() else {
+        return usage();
     };
-    let mut store = match SystemdHomed::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "homed" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_homed(Homed {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match cmd.as_str() {
+        "config" => match load_config() {
+            Ok(c) => {
+                for (k, v) in &c.settings {
+                    println!("{k}={v}");
                 }
-            }
-            Some("list") => {
-                for it in store.homeds() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
+                if c.settings.is_empty() {
+                    println!("(no homed.conf or empty [Homed] section)");
                 }
+                ExitCode::SUCCESS
             }
-            _ => usage(),
+            Err(e) => fail(e),
         },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+        "list" => match list_records() {
+            Ok(v) => {
+                if v.is_empty() {
+                    println!("no portable home records");
                 }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
+                for r in v {
+                    println!(
+                        "{:<16} uid={:<6} gid={:<6} state={} disk={}",
+                        r.user_name,
+                        r.uid.map(|u| u.to_string()).unwrap_or_else(|| "?".into()),
+                        r.gid.map(|u| u.to_string()).unwrap_or_else(|| "?".into()),
+                        state_label(&r.state),
+                        r.disk_size
+                            .map(|d| format!("{d}B"))
+                            .unwrap_or_else(|| "?".into())
+                    );
                 }
+                ExitCode::SUCCESS
             }
-            _ => usage(),
+            Err(e) => fail(e),
         },
-        "stats" => {
-            println!("homeds: {}", store.homed_count());
-            println!("events: {}", store.event_count());
+        "show" => {
+            let Some(n) = args.get(1) else { return usage() };
+            match find_record(n) {
+                Ok(Some(r)) => {
+                    println!("userName: {}", r.user_name);
+                    println!("userRealName: {}", r.user_real_name);
+                    println!("userRecordName: {}", r.user_record_name);
+                    println!("uid: {:?}", r.uid);
+                    println!("gid: {:?}", r.gid);
+                    println!("state: {}", state_label(&r.state));
+                    println!("diskSize: {:?}", r.disk_size);
+                    ExitCode::SUCCESS
+                }
+                Ok(None) => fail(format!("no record for {n}")),
+                Err(e) => fail(e),
+            }
+        }
+        "state" => {
+            let Some(n) = args.get(1) else { return usage() };
+            match find_record(n) {
+                Ok(Some(r)) => {
+                    println!("{}", state_label(&r.state));
+                    ExitCode::SUCCESS
+                }
+                Ok(None) => fail(format!("no record for {n}")),
+                Err(e) => fail(e),
+            }
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
