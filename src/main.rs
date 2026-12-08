@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-systemd-homed — homectl-style CLI.
 //!
 //! Commands:
