@@ -50,9 +50,8 @@ pub fn parse_homed_conf(text: &str) -> HomedConfig {
     for raw in text.lines() {
         let line = raw.trim();
         if line.starts_with('[') {
-            in_homed = line
-                .trim_matches(|ch| ch == '[' || ch == ']')
-                .eq_ignore_ascii_case("homed");
+            let sec = line.trim_matches(|ch| ch == '[' || ch == ']');
+            in_homed = sec.eq_ignore_ascii_case("home") || sec.eq_ignore_ascii_case("homed");
             continue;
         }
         if !in_homed || line.starts_with('#') || line.starts_with(';') {

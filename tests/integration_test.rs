@@ -1,10 +1,16 @@
-// Integration test for SigmaOS-systemd-homed
-// Verifies the crate builds and links as a dependency.
-#![allow(unused_imports)]
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![forbid(unsafe_code)]
 
-use systemd_homed as _;
+use systemd_homed::parse_homed_conf;
 
 #[test]
-fn crate_links_and_runs() {
-    assert_eq!(2 + 2, 4);
+fn parse_homed_conf_reads_default_storage() {
+    // Arrange
+    let conf = "[Home]\nDefaultStorage=luks\n";
+
+    // Act
+    let parsed = parse_homed_conf(conf);
+
+    // Assert
+    assert_eq!(parsed.get("DefaultStorage"), Some("luks"));
 }
