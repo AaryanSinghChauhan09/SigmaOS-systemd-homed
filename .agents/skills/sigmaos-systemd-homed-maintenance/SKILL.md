@@ -1,6 +1,6 @@
 ---
 name: sigmaos-systemd-homed-maintenance
-description: Maintain SigmaOS-systemd-homed (system): systemd homed
+description: "Maintain SigmaOS-systemd-homed (system): systemd homed"
 ---
 
 # SigmaOS-systemd-homed Maintenance & Parity Skill
