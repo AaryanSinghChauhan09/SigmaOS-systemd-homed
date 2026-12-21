@@ -3,7 +3,7 @@ name = "SigmaOS-systemd-homed"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "SigmaOS-systemd-homed — Init System component for SigmaOS."
+description = "systemd-homed configuration + user records"
 upstream = []
 
 [contract]
