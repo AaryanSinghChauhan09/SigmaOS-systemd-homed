@@ -7,7 +7,7 @@ description = "systemd-homed configuration + user records"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-systemd-homed"]
 depends_on = []
 
 [maturity]
