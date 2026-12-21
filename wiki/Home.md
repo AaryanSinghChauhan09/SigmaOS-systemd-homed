@@ -4,7 +4,7 @@ systemd homed
 
 ## Overview
 
-`SigmaOS-systemd-homed` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-systemd-homed` — systemd-homed configuration + user records. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
