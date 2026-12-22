@@ -1,6 +1,6 @@
 # SigmaOS-systemd-homed
 
-- **Description:** SigmaOS-systemd-homed — Init System component for SigmaOS.
+- **Description:** systemd-homed configuration + user records
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~371 non-empty LOC
 - **Tests:** `tests/` present
