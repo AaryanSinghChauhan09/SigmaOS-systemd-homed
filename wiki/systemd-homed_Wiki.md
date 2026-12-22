@@ -4,7 +4,7 @@ systemd homed
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-systemd-homed`
 - **Maturity:** Implemented
 - **Language:** rust
 
