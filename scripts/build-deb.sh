@@ -89,7 +89,7 @@ Section: utils
 Priority: optional
 Depends: libc6
 Description: systemd-homed configuration + user records
- systemd-homed configuration + user records
+ SigmaOS component: systemd-homed configuration + user records
 CTL
 
 PKG_DESC="$(sed -n 's/^Description: //p' "${STAGE}/DEBIAN/control" | head -1)"
