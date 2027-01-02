@@ -1,6 +1,7 @@
 ## SigmaOS-systemd-homed
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-systemd-homed — Development Plan
 - [Regression-matrix](Regression-matrix.md) — SigmaOS-SigmaOS-systemd-homed — Regression Matrix
 - [SIGMAOS-SYSTEMD-HOMED_Wiki](SIGMAOS-SYSTEMD-HOMED_Wiki.md) — SigmaOS-SigmaOS-systemd-homed Component Wiki
 - [systemd-homed_Wiki](systemd-homed_Wiki.md) — SigmaOS-systemd-homed Component Wiki
